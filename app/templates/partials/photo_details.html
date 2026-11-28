@@ -1,6 +1,6 @@
 <div class="card shadow-sm">
     <div class="card-header d-flex justify-content-between align-items-center">
-        <span>Деталі світлини #{{ photo.id }} (@{{ photo.owner.username }})</span>
+        <span>Деталі світлини #{{ photo.id }} (@{{ photo.owner_username }})</span>
         <button type="button" class="btn-close" onclick="document.getElementById('photo-details-panel').innerHTML=''"></button>
     </div>
     <div class="card-body">
@@ -23,10 +23,10 @@
         <hr>
         <h6>Коментарі</h6>
         <div class="mb-3">
-        {% for c in photo.comments %}
+        {% for c in comments %}
             <div class="border rounded p-2 mb-2 d-flex justify-content-between align-items-center">
                 <div>
-                    <b>@{{ c.author.username }}:</b> {{ c.text }}
+                    <b>@{{ c.author_username }}:</b> {{ c.text }}
                     <div class="text-muted small">{{ c.created_at }}</div>
                 </div>
                 {% if user.role.value in ['moderator', 'admin'] %}

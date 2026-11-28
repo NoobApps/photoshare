@@ -3,15 +3,8 @@ import cloudinary
 import cloudinary.uploader
 import cloudinary.utils
 import qrcode
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 from app.core.config import settings
-
-cloudinary.config(
-    cloud_name=settings.CLOUDINARY_CLOUD_NAME,
-    api_key=settings.CLOUDINARY_API_KEY,
-    api_secret=settings.CLOUDINARY_API_SECRET,
-    secure=True,
-)
 
 ALLOWED_TRANSFORMATIONS: dict[str, dict] = {
     "grayscale": {"effect": "grayscale"},
@@ -22,16 +15,37 @@ ALLOWED_TRANSFORMATIONS: dict[str, dict] = {
 }
 
 
+def _ensure_cloudinary_configured() -> None:
+    if not (
+        settings.CLOUDINARY_CLOUD_NAME
+        and settings.CLOUDINARY_API_KEY
+        and settings.CLOUDINARY_API_SECRET
+    ):
+        raise HTTPException(
+            status_code=500,
+            detail="Cloudinary credentials are missing. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET in .env",
+        )
+    cloudinary.config(
+        cloud_name=settings.CLOUDINARY_CLOUD_NAME,
+        api_key=settings.CLOUDINARY_API_KEY,
+        api_secret=settings.CLOUDINARY_API_SECRET,
+        secure=True,
+    )
+
+
 def upload_image(file: UploadFile) -> tuple[str, str]:
+    _ensure_cloudinary_configured()
     result = cloudinary.uploader.upload(file.file, folder="photoshare")
     return result["secure_url"], result["public_id"]
 
 
 def delete_image(public_id: str) -> None:
+    _ensure_cloudinary_configured()
     cloudinary.uploader.destroy(public_id)
 
 
 def build_transformed_url(public_id: str, preset: str) -> str:
+    _ensure_cloudinary_configured()
     options = ALLOWED_TRANSFORMATIONS[preset]
     url, _ = cloudinary.utils.cloudinary_url(public_id, **options)
     return url

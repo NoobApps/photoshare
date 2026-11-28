@@ -105,17 +105,27 @@ def search_photos(
 
     if sort_by == "rating":
         avg_subq = (
-            db.query(Rating.photo_id, func.avg(Rating.score).label("avg_score"))
+            db.query(
+                Rating.photo_id.label("photo_id"),
+                func.avg(Rating.score).label("avg_score"),
+            )
             .group_by(Rating.photo_id)
             .subquery()
         )
-        query = query.outerjoin(avg_subq, Photo.id == avg_subq.c.photo_id)
-        sort_col = func.coalesce(avg_subq.c.avg_score, 0)
+        coalesced_score = func.coalesce(avg_subq.c.avg_score, 0.0)
+        order_expr = coalesced_score.asc() if order == "asc" else coalesced_score.desc()
+        rows = (
+            query.outerjoin(avg_subq, Photo.id == avg_subq.c.photo_id)
+            .add_columns(coalesced_score.label("rating_sort_key"))
+            .order_by(order_expr)
+            .distinct()
+            .all()
+        )
+        photos = [row[0] for row in rows]
     else:
-        sort_col = Photo.created_at
+        sort_col = Photo.created_at.asc() if order == "asc" else Photo.created_at.desc()
+        photos = query.order_by(sort_col).distinct().all()
 
-    query = query.order_by(sort_col.asc() if order == "asc" else sort_col.desc())
-    photos = query.distinct().all()
     return [_serialize_photo(p) for p in photos]
 
 

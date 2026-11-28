@@ -1,12 +1,10 @@
 from pathlib import Path
-from fastapi import FastAPI, Depends, Request
-from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
-from sqlalchemy.orm import Session
-from app.db.session import Base, engine, get_db
-from app.models.models import Photo
-from app.api.routes import auth, users, photos, comments, ratings, ui
-from app.api.routes.ui import _get_optional_ui_user
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from app.db.session import Base, engine
+from app.api.routes import auth, users, photos, comments, ratings
 
 Base.metadata.create_all(bind=engine)
 
@@ -16,33 +14,53 @@ app = FastAPI(
     version="1.0.0",
 )
 
-TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
-templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(photos.router)
 app.include_router(comments.router)
 app.include_router(ratings.router)
-app.include_router(ui.router)
-
-
-@app.get("/", response_class=HTMLResponse, include_in_schema=False)
-def index(request: Request, db: Session = Depends(get_db)):
-    user, _ = _get_optional_ui_user(request, db)
-    photos = db.query(Photo).order_by(Photo.created_at.desc()).all() if user else []
-    htmx_headers = {"X-Requested-With": "HTMX"}
-    return templates.TemplateResponse(
-        "index.html",
-        {
-            "request": request,
-            "user": user,
-            "photos": photos,
-            "htmx_headers": htmx_headers,
-        },
-    )
 
 
 @app.get("/api/health", tags=["Health"])
 def health_check():
     return {"status": "ok", "service": "PhotoShare API"}
+
+
+DIST_DIR = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+
+if (DIST_DIR / "assets").exists():
+    app.mount("/assets", StaticFiles(directory=DIST_DIR / "assets"), name="assets")
+
+
+@app.get("/", include_in_schema=False)
+def serve_vue_index():
+    index_file = DIST_DIR / "index.html"
+    if index_file.is_file():
+        return FileResponse(index_file)
+    return JSONResponse(
+        {
+            "message": "Vue frontend is not built yet. Run 'npm install && npm run build' inside frontend/ or run 'npm run dev' on http://localhost:5173",
+            "docs": "/docs",
+        }
+    )
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def serve_vue_spa(full_path: str):
+    if full_path.startswith(("api/", "docs", "redoc", "openapi.json")):
+        raise HTTPException(status_code=404, detail="Not found")
+    candidate = DIST_DIR / full_path
+    if candidate.is_file():
+        return FileResponse(candidate)
+    index_file = DIST_DIR / "index.html"
+    if index_file.is_file():
+        return FileResponse(index_file)
+    raise HTTPException(status_code=404, detail="Frontend build not found")

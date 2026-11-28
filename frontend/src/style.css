@@ -1,0 +1,184 @@
+@import "tailwindcss";
+
+@layer base {
+  html, body {
+    font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    background-color: #090d16;
+    color: #f8fafc;
+    color-scheme: dark;
+  }
+
+  select option {
+    background-color: #111827;
+    color: #f8fafc;
+  }
+}
+```[cite: 65]
+
+### `frontend/index.html`
+```html
+<!DOCTYPE html>
+<html lang="uk" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PhotoShare — Studio Gallery</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body class="bg-[#090d16] text-slate-50 antialiased selection:bg-indigo-500/40 selection:text-white">
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
+```[cite: 64]
+
+### `frontend/src/App.vue`
+```vue
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+
+const token = ref(localStorage.getItem('ps_token') || '')
+const currentUser = ref(null)
+const authTab = ref('login')
+const toast = ref(null)
+let toastTimer = null
+
+// Auth state
+const regForm = ref({ username: '', email: '', full_name: '', password: '' })
+const loginForm = ref({ username: '', password: '' })
+const authLoading = ref(false)
+
+// Upload state
+const uploadFile = ref(null)
+const uploadPreview = ref('')
+const uploadDesc = ref('')
+const uploadTags = ref('')
+const uploading = ref(false)
+const isDragging = ref(false)
+
+// Search & photos
+const searchQuery = ref({ keyword: '', tag: '', sort_by: 'date', order: 'desc' })
+const photos = ref([])
+const loadingPhotos = ref(false)
+
+// Inspector modal state
+const selectedPhoto = ref(null)
+const photoComments = ref([])
+const newComment = ref('')
+const transformPreset = ref('grayscale')
+const transforming = ref(false)
+const qrResult = ref(null)
+const copied = ref(false)
+
+const parsedUploadTags = computed(() =>
+  uploadTags.value
+    .split(',')
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean)
+)
+
+function notify(message, variant = 'info') {
+  toast.value = { message, variant }
+  if (toastTimer) clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => {
+    toast.value = null
+  }, 4200)
+}
+
+async function apiFetch(url, options = {}) {
+  const headers = { ...(options.headers || {}) }
+  if (token.value) {
+    headers['Authorization'] = `Bearer ${token.value}`
+  }
+  const res = await fetch(url, { ...options, headers })
+  if (res.status === 204) return null
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(data.detail || `Request failed (${res.status})`)
+  }
+  return data
+}
+
+async function registerUser() {
+  authLoading.value = true
+  try {
+    const payload = {
+      username: regForm.value.username,
+      email: regForm.value.email,
+      full_name: regForm.value.full_name || null,
+      password: regForm.value.password
+    }
+    const created = await apiFetch('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    })
+    notify(`Акаунт "${created.username}" створено (${created.role}). Увійдіть у систему.`, 'success')
+    regForm.value = { username: '', email: '', full_name: '', password: '' }
+    authTab.value = 'login'
+  } catch (e) {
+    notify(e.message, 'error')
+  } finally {
+    authLoading.value = false
+  }
+}
+
+async function loginUser() {
+  authLoading.value = true
+  try {
+    const body = new URLSearchParams()
+    body.append('username', loginForm.value.username)
+    body.append('password', loginForm.value.password)
+
+    const res = await apiFetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body
+    })
+    token.value = res.access_token
+    localStorage.setItem('ps_token', res.access_token)
+    loginForm.value = { username: '', password: '' }
+    await loadSession()
+    notify('Вхід виконано успішно.', 'success')
+  } catch (e) {
+    notify(e.message, 'error')
+  } finally {
+    authLoading.value = false
+  }
+}
+
+async function logoutUser() {
+  try {
+    await apiFetch('/api/auth/logout', { method: 'POST' })
+  } catch (_) {}
+  token.value = ''
+  currentUser.value = null
+  photos.value = []
+  selectedPhoto.value = null
+  localStorage.removeItem('ps_token')
+  notify('Ви вийшли із системи.', 'info')
+}
+
+async function loadSession() {
+  if (!token.value) return
+  try {
+    currentUser.value = await apiFetch('/api/users/me')
+    await fetchPhotos()
+  } catch (_) {
+    token.value = ''
+    currentUser.value = null
+    localStorage.removeItem('ps_token')
+  }
+}
+
+async function fetchPhotos() {
+  loadingPhotos.value = true
+  try {
+    const params = new URLSearchParams()
+    if (searchQuery.value.keyword) params.append('keyword', searchQuery.value.keyword)
+    if (searchQuery.value.tag) params.append('tag', searchQuery.value.tag)
+    params.append('sort_by', searchQuery.value.sort_by)
+    params.append('order', searchQuery.value.order)
+    photos.value = await apiFetch(`/api/photos/
