@@ -1,7 +1,7 @@
 services:
   db:
     image: postgres:16-alpine
-    container_name: photoshare_db
+    container_name: photosharedb
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -19,7 +19,7 @@ services:
 
   api:
     build: .
-    container_name: photoshare_api
+    container_name: photoshareapi
     restart: unless-stopped
     env_file:
       - .env
