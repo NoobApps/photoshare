@@ -10,7 +10,7 @@ Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
     title="PhotoShare REST API",
-    description="REST API застосунок для обміну світлинами, трансформацій через Cloudinary, QR-кодів, коментарів та оцінок.",
+    description="REST API застосунок для обміну світлинами",
     version="1.0.0",
 )
 
@@ -47,7 +47,7 @@ def serve_vue_index():
         return FileResponse(index_file)
     return JSONResponse(
         {
-            "message": "Vue frontend is not built yet. Run 'npm install && npm run build' inside frontend/ or run 'npm run dev' on http://localhost:5173",
+            "message": "Vue frontend is not built yet",
             "docs": "/docs",
         }
     )

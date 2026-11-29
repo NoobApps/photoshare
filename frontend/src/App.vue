@@ -370,7 +370,7 @@ onMounted(loadSession)
             class="btn"
             :class="authTab === 'register' ? 'btn-primary' : 'btn-outline-primary'"
             @click="authTab = 'register'"
-          >Register (1st user = Admin)</button>
+          >Register</button>
         </div>
 
         <div v-if="authTab === 'login'" class="card shadow-sm">

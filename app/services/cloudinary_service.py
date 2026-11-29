@@ -23,7 +23,7 @@ def _ensure_cloudinary_configured() -> None:
     ):
         raise HTTPException(
             status_code=500,
-            detail="Cloudinary credentials are missing. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET in .env",
+            detail="Cloudinary credentials are missing",
         )
     cloudinary.config(
         cloud_name=settings.CLOUDINARY_CLOUD_NAME,
