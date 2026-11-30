@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
 
 const token = ref(localStorage.getItem('ps_token') || '')
 const currentUser = ref(null)
@@ -35,14 +35,34 @@ const photos = ref([])
 const selectedPhoto = ref(null)
 const photoComments = ref([])
 const newComment = ref('')
+
+// Current photo QR (always independent of transformation)
+const showPhotoQr = ref(false)
+const photoQrUrl = ref('')
+const loadingPhotoQr = ref(false)
+
+// Transformation (independent of QR button)
 const transformPreset = ref('grayscale')
-const qrResult = ref(null)
+const transformResult = ref(null)
+const transforming = ref(false)
 const copied = ref(false)
 
 function notify(msg, type = 'info') {
   alertMsg.value = msg
   alertType.value = type
 }
+
+function clearPhotoQrUrl() {
+  if (photoQrUrl.value) {
+    URL.revokeObjectURL(photoQrUrl.value)
+    photoQrUrl.value = ''
+  }
+}
+
+watch(selectedPhoto, () => {
+  clearPhotoQrUrl()
+  showPhotoQr.value = false
+})
 
 async function apiFetch(url, options = {}) {
   const headers = { ...(options.headers || {}) }
@@ -104,6 +124,7 @@ async function logoutUser() {
   try {
     await apiFetch('/api/auth/logout', { method: 'POST' })
   } catch (_) {}
+  clearPhotoQrUrl()
   token.value = ''
   currentUser.value = null
   photos.value = []
@@ -277,13 +298,45 @@ async function deletePhoto(photoId) {
 
 async function openDetails(photo) {
   selectedPhoto.value = photo
-  qrResult.value = null
+  transformResult.value = null
   copied.value = false
   try {
     photoComments.value = await apiFetch(`/api/comments/photo/${photo.id}`)
   } catch (e) {
     notify(e.message, 'danger')
   }
+}
+
+async function toggleCurrentPhotoQr() {
+  if (!selectedPhoto.value) return
+  if (showPhotoQr.value) {
+    showPhotoQr.value = false
+    return
+  }
+
+  if (!photoQrUrl.value) {
+    loadingPhotoQr.value = true
+    try {
+      const headers = {}
+      if (token.value) {
+        headers['Authorization'] = `Bearer ${token.value}`
+      }
+      const res = await fetch(`/api/photos/${selectedPhoto.value.id}/qr`, { headers })
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}))
+        throw new Error(errData.detail || `Failed to load QR (${res.status})`)
+      }
+      const blob = await res.blob()
+      photoQrUrl.value = URL.createObjectURL(blob)
+    } catch (e) {
+      notify(e.message, 'danger')
+      return
+    } finally {
+      loadingPhotoQr.value = false
+    }
+  }
+
+  showPhotoQr.value = true
 }
 
 async function addComment() {
@@ -310,10 +363,11 @@ async function deleteComment(commentId) {
   }
 }
 
-async function createTransformQR() {
+async function createTransform() {
   if (!selectedPhoto.value) return
+  transforming.value = true
   try {
-    qrResult.value = await apiFetch(`/api/photos/${selectedPhoto.value.id}/transform`, {
+    transformResult.value = await apiFetch(`/api/photos/${selectedPhoto.value.id}/transform`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ preset: transformPreset.value })
@@ -321,6 +375,8 @@ async function createTransformQR() {
     copied.value = false
   } catch (e) {
     notify(e.message, 'danger')
+  } finally {
+    transforming.value = false
   }
 }
 
@@ -569,7 +625,7 @@ onMounted(loadSession)
                 <span v-for="t in p.tags" :key="t.id" class="badge bg-secondary me-1">#{{ t.name }}</span>
               </div>
               <div class="mt-auto d-flex gap-1 flex-wrap">
-                <button class="btn btn-sm btn-outline-primary" @click="openDetails(p)">Comments / QR</button>
+                <button class="btn btn-sm btn-outline-primary" @click="openDetails(p)">Details</button>
                 <button
                   v-if="p.owner_username !== currentUser.username"
                   class="btn btn-sm btn-outline-warning"
@@ -587,7 +643,7 @@ onMounted(loadSession)
         <div v-if="!photos.length" class="col-12 text-muted">No photos found.</div>
       </div>
 
-      <!-- Details / Comments / QR Panel -->
+      <!-- Details / QR / Transformation / Comments Panel -->
       <div v-if="selectedPhoto" class="card shadow-sm mt-4">
         <div class="card-header d-flex justify-content-between align-items-center">
           <span>
@@ -598,10 +654,30 @@ onMounted(loadSession)
               @click="openUserProfile(selectedPhoto.owner_username)"
             >@{{ selectedPhoto.owner_username }}</button>)
           </span>
-          <button type="button" class="btn-close" @click="selectedPhoto = null"></button>
+          <div class="d-flex align-items-center gap-2">
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary"
+              :disabled="loadingPhotoQr"
+              @click="toggleCurrentPhotoQr"
+            >
+              {{ loadingPhotoQr ? 'Loading QR...' : showPhotoQr ? 'Hide QR' : 'QR Code' }}
+            </button>
+            <button type="button" class="btn-close" @click="selectedPhoto = null"></button>
+          </div>
         </div>
+
         <div class="card-body">
-          <h6>Cloudinary Transformation & QR Code</h6>
+          <!-- QR for current photo (independent of transformation) -->
+          <div v-if="showPhotoQr && photoQrUrl" class="p-3 border rounded bg-light text-center mb-3">
+            <p class="small mb-2">
+              QR Code for current photo: <a :href="selectedPhoto.url" target="_blank">Open original image</a>
+            </p>
+            <img :src="photoQrUrl" alt="Current Photo QR Code" style="width:160px;height:160px;" />
+          </div>
+
+          <!-- Transformation (independent of QR button) -->
+          <h6>Cloudinary Transformation</h6>
           <div class="input-group mb-3">
             <select v-model="transformPreset" class="form-select">
               <option value="grayscale">Grayscale</option>
@@ -610,21 +686,26 @@ onMounted(loadSession)
               <option value="avatar_circle">Avatar Circle</option>
               <option value="blur_light">Blur Light</option>
             </select>
-            <button class="btn btn-outline-dark" @click="createTransformQR">Generate QR</button>
+            <button
+              type="button"
+              class="btn btn-dark"
+              :disabled="transforming"
+              @click="createTransform"
+            >
+              {{ transforming ? 'Transforming...' : 'Transform' }}
+            </button>
           </div>
 
-          <div v-if="qrResult" class="p-3 border rounded bg-light text-center mb-3">
+          <div v-if="transformResult" class="p-3 border rounded bg-light text-center mb-3">
             <p class="small mb-2">
-              Scan QR or open <a :href="qrResult.transformed_url" target="_blank">transformed image</a>:
+              Preset <b>{{ transformResult.transformation_params }}</b>:
+              <a :href="transformResult.transformed_url" target="_blank">Open transformed image</a>
             </p>
-            <div class="mb-2">
-              <img :src="qrResult.qr_code_endpoint" alt="QR Code" style="width:160px;height:160px;" />
-            </div>
             <button
               type="button"
               class="btn btn-sm"
               :class="copied ? 'btn-success' : 'btn-outline-secondary'"
-              @click="copyUrl(qrResult.transformed_url)"
+              @click="copyUrl(transformResult.transformed_url)"
             >
               {{ copied ? 'Copied!' : 'Copy Image URL' }}
             </button>

@@ -137,6 +137,15 @@ def get_photo_by_slug(unique_slug: str, db: Session = Depends(get_db)):
     return _serialize_photo(photo)
 
 
+@router.get("/{photo_id}/qr")
+def get_photo_qr_code(photo_id: int, db: Session = Depends(get_db)):
+    photo = db.query(Photo).filter(Photo.id == photo_id).first()
+    if not photo:
+        raise HTTPException(status_code=404, detail="Photo not found")
+
+    qr_buffer = generate_qr_png(photo.url)
+    return StreamingResponse(qr_buffer, media_type="image/png")
+
 @router.put("/{photo_id}", response_model=PhotoResponse)
 def update_photo_description(
     photo_id: int,

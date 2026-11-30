@@ -13,3 +13,4 @@ qrcode[pil]==8.0
 pillow==11.0.0
 email-validator==2.2.0
 python-dotenv==1.0.1
+alembic==1.14.0
