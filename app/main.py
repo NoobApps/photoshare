@@ -3,10 +3,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from app.db.session import Base, engine
 from app.api.routes import auth, users, photos, comments, ratings
 
-Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
     title="PhotoShare REST API",
