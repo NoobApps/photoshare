@@ -26,6 +26,5 @@ COPY ./app ./app
 COPY ./alembic.ini ./alembic.ini
 COPY ./alembic ./alembic
 COPY --from=frontend-builder /frontend/dist ./frontend/dist
-RUN alembic revision --autogenerate -m "Initial migration"
-RUN alembic upgrade head
+
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
